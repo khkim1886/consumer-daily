@@ -7,7 +7,7 @@
  "team": "하나캐피탈 소비자보호팀",
  "news_title": "소비자보호 동향",
  "data_tab": false,
- "telegram": "",
+ "telegram": "hc_consumer_daily",
  "send_at": "09:00",
  "web_url": "https://khkim1886.github.io/consumer-daily",
  "hub_url": ""
