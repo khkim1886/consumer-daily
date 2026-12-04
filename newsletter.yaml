@@ -6,8 +6,8 @@
 id: consumer-daily                 # 영문 소문자·숫자·하이픈. 저장소 이름과 같게 (예: finance-daily)
 name: 소비자보호팀 데일리                 # 뉴스레터 이름 (사이트 제목, 텔레그램 첫 줄 [이름])
 cover_word: CP               # 사이트 바닥 큰 글자 (2~4자)
-description: 금융소비자보호 규제·제재·민원 동향과 주요 지표를 평일 오전 8시에 정리합니다.
-frequency_label: 평일 오전 8시
+description: 금융소비자보호 규제·제재·민원 동향과 주요 지표를 평일 오전 9시에 정리합니다.
+frequency_label: 평일 오전 9시
 team: 하나캐피탈 소비자보호팀
 news_title: 소비자보호 동향           # 사이트 '이번 호 ○○' 제목
 
@@ -20,11 +20,11 @@ data_tab: false                # 추적 탭(확장 시연) 사용 여부
 schedule:
   timezone: Asia/Seoul
   days: [mon, tue, wed, thu, fri]
-  publish_at: "07:10"          # Claude 예약 작업이 작성 시작 (받는 시각 50분 전, 정각·30분은 피함)
-  send_at: "08:00"             # 받는 시각: 텔레그램 채널 게시 (GitHub Actions). 기획 대화에서 묻는다
+  publish_at: "08:10"          # Claude 예약 작업이 작성 시작 (받는 시각 50분 전, 정각·30분은 피함)
+  send_at: "09:00"             # 받는 시각: 텔레그램 채널 게시 (GitHub Actions). 기획 대화에서 묻는다
   skip_kr_holidays: true
 
-collection_window: "전일 07:00 ~ 당일 07:00 (KST)"   # 끝 = publish_at의 정각(내림), 시작 = 직전 호의 끝
+collection_window: "전일 08:00 ~ 당일 08:00 (KST)"   # 끝 = publish_at의 정각(내림), 시작 = 직전 호의 끝
 
 guardrails:                    # kit/scripts/build.py가 발행 전에 자동 검사
   exclude_terms: []            # 이 단어가 들어간 기사는 발행 불가 (예: 자사 기사 제외 시 '하나캐피탈')

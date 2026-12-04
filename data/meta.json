@@ -2,13 +2,13 @@
  "id": "consumer-daily",
  "name": "소비자보호팀 데일리",
  "cover_word": "CP",
- "description": "금융소비자보호 규제·제재·민원 동향과 주요 지표를 평일 오전 8시에 정리합니다.",
- "frequency_label": "평일 오전 8시",
+ "description": "금융소비자보호 규제·제재·민원 동향과 주요 지표를 평일 오전 9시에 정리합니다.",
+ "frequency_label": "평일 오전 9시",
  "team": "하나캐피탈 소비자보호팀",
  "news_title": "소비자보호 동향",
  "data_tab": false,
  "telegram": "",
- "send_at": "08:00",
+ "send_at": "09:00",
  "web_url": "https://khkim1886.github.io/consumer-daily",
  "hub_url": ""
 }
