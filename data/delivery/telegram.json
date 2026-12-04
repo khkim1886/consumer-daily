@@ -1,0 +1,13 @@
+{
+ "schema": "ax-telegram/1",
+ "posts": {},
+ "check": {
+  "ok": true,
+  "bot": "@hc_consumer_daily_bot",
+  "chat": "@hc_consumer_daily",
+  "title": "소비자보호팀 데일리",
+  "subscribers": 2,
+  "error": null,
+  "at": "2026-12-04T11:37:08+09:00"
+ }
+}
