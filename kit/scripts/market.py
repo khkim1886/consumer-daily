@@ -1,182 +1,257 @@
 #!/usr/bin/env python3
-"""지표 수집기 — indicators.json에 적힌 지표를 원천에서 받아 data/market.json을 만든다.
+"""주요 시장 지표 — Claude가 원천에서 직접 읽은 값을 검사해 data/market.json에 합친다.
 
-GitHub Actions(.github/workflows/market.yml)가 평일 06:20(KST)과 indicators.json이 바뀔 때 실행하고, 결과를 커밋한다.
-값은 Claude가 옮겨 적지 않는다. Claude는 indicators.json(어디서 받을지)만 고친다.
+값은 Claude가 매일 아침 발행 때(daily-run) 원천을 직접 읽어 모은다. 이 스크립트는 네트워크를 쓰지 않고,
+① 읽을 주소를 만들고 ② 읽은 값을 검사해 합치고 ③ 현황을 보여 준다.
 
-사용법
-  python3 kit/scripts/market.py            수집해 data/market.json 저장
-  python3 kit/scripts/market.py --dry      저장하지 않고 최근 값만 출력
+사용법 (사이트 저장소 폴더 안에서)
+  python3 kit/scripts/market.py urls [--days 14]      읽을 주소 목록(id, 주소, 읽는 법). 설치 때 1년치는 --days 370
+  python3 kit/scripts/market.py merge work/market-in.json   읽은 값을 검사해 data/market.json에 합침
+  python3 kit/scripts/market.py merge work/market-in.json --fresh   기존 값(템플릿 샘플)을 버리고 새로 만듦(설치 때 1년치)
+  python3 kit/scripts/market.py status                지표별 최근 값·일수·오래된 지표 표시
 
 indicators.json = {indicators:[{id,label,group,unit,decimals,change,source,note?,fetch,lo?,hi?,jump?,jump_pct?}], sources:{원천이름: 주소}}
-  fetch.type = 'ecos'  : {table, item, cycle:'D'|'M'}  한국은행 ECOS 통계표·항목 코드 (환경변수 ECOS_KEY 없으면 시험용 키 sample로 10건씩)
-  fetch.type = 'yahoo' : {symbol}                    Yahoo Finance 일별 종가 (예: ^KS11, KRW=X, CL=F)
-검사: 값 범위(lo~hi), 하루 변동 한도(jump: 값 차이, jump_pct: %). 어긋나면 그 지표만 이전 값을 유지한다.
-문제가 하나라도 있으면 파일은 저장하고 종료 코드 1 → GitHub가 저장소 주인에게 실패 메일을 보낸다.
+  fetch.type = 'ecos'  : {table, item, cycle:'D'|'M'}  한국은행 ECOS Open API(시험용 키 sample, 한 번에 10건) → WebFetch
+  fetch.type = 'fred'  : {series}                      미국 연준 FRED 그래프 CSV (예 NASDAQCOM) → WebFetch
+  fetch.type = 'derived': {a, b, scale}               두 지표의 차이를 계산(예 신용스프레드 = (회사채 − 국고채) × 100bp). 읽지 않음
+
+work/market-in.json 형식
+  {"kr3y": [["2026-12-01", 3.693], ...], ...}                 일반 지표: 날짜·값 목록(기존 값과 합침)
+  {"hana3y": {"series": [...], "kind": "event", "names": [...], "amounts": [...], "mp_sp": [...]}}   통째 교체
+  {"_hana": {...}}                                            '하나캐피탈 최근 발행' 칸 자료(통째 교체)
+검사: 숫자, 값 범위(lo~hi), 하루 변동 한도(jump: 값 차이, jump_pct: %), 이미 있는 날짜의 값이 다르면 문제(덮어쓰지 않음).
+문제가 있는 지표는 이전 값을 그대로 두고, 나머지는 합친다. 문제가 하나라도 있으면 종료 코드 1.
 """
 import json
-import os
 import sys
-import time
-import urllib.parse
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / "data").is_dir())
 KST = timezone(timedelta(hours=9))
 KEEP_DAYS = 400
-UA = {"User-Agent": "Mozilla/5.0 (team-daily market collector)"}
+MARKET = ROOT / "data" / "market.json"
+EVENT_KEYS = ("kind", "names", "amounts", "mp_sp")
 
 
-def get_json(url: str, tries: int = 3) -> dict:
-    last = None
-    for a in range(tries):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
-                return json.loads(r.read().decode("utf-8"))
-        except Exception as e:  # ECOS가 가끔 연결을 끊는다 → 쉬었다가 다시
-            last = e
-            time.sleep(1.5 * (a + 1))
-    raise RuntimeError(f"연결 실패: {last}")
+def today() -> str:
+    return datetime.now(KST).date().isoformat()
 
 
 def shift(iso: str, n: int) -> str:
     return (date.fromisoformat(iso) + timedelta(days=n)).isoformat()
 
 
-def ecos(f: dict, start: str, end: str) -> list:
-    key = os.environ.get("ECOS_KEY", "").strip() or "sample"
-    cyc = f.get("cycle", "D")
-    fmt = (lambda s: s[:4] + s[5:7]) if cyc == "M" else (lambda s: s.replace("-", ""))
-    if key == "sample":                      # 시험용 키는 한 번에 10건 → 기간을 나눠 받는다
-        step, windows, s = (300 if cyc == "M" else 13), [], start
-        while s <= end:
-            e = shift(s, step)
-            windows.append((s, min(e, end)))
-            s = shift(s, step + 1)
-    else:
-        windows = [(start, end)]
-    n = 10 if key == "sample" else 1000
-    out = []
-    for a, b in windows:
-        url = "/".join(["https://ecos.bok.or.kr/api/StatisticSearch", urllib.parse.quote(key), "json/kr/1", str(n),
-                        f["table"], cyc, fmt(a), fmt(b), f["item"]])
-        j = get_json(url)
-        if "StatisticSearch" not in j:
-            res = j.get("RESULT", {})
-            if res.get("CODE") == "INFO-200":    # 해당 기간 자료 없음(휴일 등)
-                continue
-            raise RuntimeError(f"ECOS {res.get('CODE', '')} {res.get('MESSAGE', '')}")
-        ss = j["StatisticSearch"]
-        if ss.get("list_total_count", 0) > len(ss.get("row", [])):
-            raise RuntimeError("ECOS 건수 초과(인증키 필요)")
-        for x in ss.get("row", []):
-            t = str(x["TIME"])
-            iso = f"{t[:4]}-{t[4:6]}-01" if len(t) == 6 else f"{t[:4]}-{t[4:6]}-{t[6:8]}"
-            try:
-                out.append([iso, float(str(x["DATA_VALUE"]).replace(",", ""))])
-            except ValueError:
-                pass
-        if key == "sample":
-            time.sleep(0.2)
+def load_cfg() -> dict:
+    return json.loads((ROOT / "indicators.json").read_text(encoding="utf-8"))
+
+
+def load_market() -> dict:
+    if MARKET.exists():
+        return json.loads(MARKET.read_text(encoding="utf-8"))
+    return {"schema": "ax-market/1", "indicators": []}
+
+
+# ── 1. 주소 ─────────────────────────────────────────────────
+
+def weekend_series() -> set:
+    """이미 모은 값에 토·일 날짜가 있는 지표 = 주말에도 값이 있는 지표(calendar 표시가 빠진 예전 저장소도 알아봄)"""
+    out = set()
+    for i in load_market().get("indicators", []):
+        if any(date.fromisoformat(d).weekday() >= 5 for d, _ in i.get("series") or []):
+            out.add(i["id"])
     return out
 
 
-def yahoo(symbol: str, start: str) -> list:
-    p1 = int(datetime.fromisoformat(start + "T00:00:00+00:00").timestamp())
-    p2 = int(time.time())
-    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}"
-           f"?interval=1d&period1={p1}&period2={p2}")
-    res = (get_json(url).get("chart") or {}).get("result")
-    if not res or not res[0].get("timestamp"):
-        raise RuntimeError("Yahoo 자료 없음")
-    r = res[0]
-    try:
-        from zoneinfo import ZoneInfo
-        tz = ZoneInfo((r.get("meta") or {}).get("exchangeTimezoneName") or "UTC")
-    except Exception:
-        tz = timezone.utc
-    close = r["indicators"]["quote"][0]["close"]
-    now = time.time()
+def urls(days: int) -> list:
+    end = today()
+    start = shift(end, -days)
     out = []
-    for ts, c in zip(r["timestamp"], close):
-        if c is None or ts + 7 * 3600 > now:  # 장중 값 제외: 개장 후 7시간이 지난(마감된) 날만
-            continue
-        out.append([datetime.fromtimestamp(ts, tz).date().isoformat(), round(c, 4)])
+    wk = weekend_series()
+    for d in load_cfg().get("indicators", []):
+        f = d.get("fetch") or {}
+        if f.get("type") == "ecos":
+            cyc = f.get("cycle", "D")
+            fmt = (lambda s: s[:4] + s[5:7]) if cyc == "M" else (lambda s: s.replace("-", ""))
+            # 시험용 키는 한 번에 10건 → 영업일 지표는 14일(영업일 10일 이하)씩, 주말에도 값이 있는 지표(calendar)는 10일씩
+            step = 300 if cyc == "M" else (9 if f.get("calendar") or d["id"] in wk else 13)
+            s = start
+            while s <= end:
+                e = min(shift(s, step), end)
+                out.append({"id": d["id"], "url": "/".join([
+                    "https://ecos.bok.or.kr/api/StatisticSearch/sample/json/kr/1/10",
+                    f["table"], cyc, fmt(s), fmt(e), f["item"]]),
+                    "how": "첫 줄에 list_total_count, 이어서 row마다 TIME,DATA_VALUE. 받은 줄 수가 list_total_count와 다르면 다시 읽기. list_total_count가 10보다 크면 이 지표 fetch에 calendar:true를 넣고 urls를 다시 만들기"})
+                s = shift(e, 1)
+        elif f.get("type") == "fred":
+            step = 31                                  # 한 번에 한 달치 — WebFetch가 줄을 빠뜨리지 않도록
+            s = start
+            while s <= end:
+                e = min(shift(s, step), end)
+                out.append({"id": d["id"], "url": f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={f['series']}&cosd={s}&coed={e}",
+                            "how": "CSV 줄마다 날짜,값 ('.'은 휴장 → 버림)"})
+                s = shift(e, 1)
     return out
 
 
-def fetch(d: dict, start: str, end: str) -> list:
-    f = d.get("fetch") or {}
-    if f.get("type") == "ecos":
-        return ecos(f, start, end)
-    if f.get("type") == "yahoo":
-        return yahoo(f["symbol"], start)
-    raise RuntimeError(f"알 수 없는 원천 종류: {f.get('type')}")
-
-
-def merge(prev: list, fresh: list, today: str) -> list:
-    by = {p[0]: p[1] for p in prev}
-    by.update({p[0]: p[1] for p in fresh})
-    cut = shift(today, -KEEP_DAYS)
-    return [[k, by[k]] for k in sorted(by) if cut <= k <= today]
-
+# ── 2. 합치기 ──────────────────────────────────────────────
 
 def check(d: dict, s: list) -> str:
     for i, (day, v) in enumerate(s):
-        if not isinstance(v, (int, float)):
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
             return f"숫자가 아닌 값 {day}"
         if (d.get("lo") is not None and v < d["lo"]) or (d.get("hi") is not None and v > d["hi"]):
             return f"범위를 벗어난 값 {day} {v}"
-        if i:
+        if i and d.get("kind") != "event":
             p = s[i - 1][1]
             if d.get("jump") is not None and abs(v - p) > d["jump"]:
-                return f"하루 변동 한도 초과 {day} {p}→{v}"
+                return f"하루 변동 한도 초과 {s[i - 1][0]}→{day} {p}→{v}"
             if d.get("jump_pct") is not None and p and abs(v / p - 1) * 100 > d["jump_pct"]:
-                return f"하루 변동 한도 초과 {day} {p}→{v}"
+                return f"하루 변동 한도 초과 {s[i - 1][0]}→{day} {p}→{v}"
     return ""
 
 
-def main() -> int:
-    dry = "--dry" in sys.argv
-    cfg = json.loads((ROOT / "indicators.json").read_text(encoding="utf-8"))
-    cur_path = ROOT / "data" / "market.json"
-    cur = json.loads(cur_path.read_text(encoding="utf-8")) if cur_path.exists() else {"indicators": []}
-    old = {i["id"]: i.get("series") or [] for i in cur.get("indicators", [])}
-    if not cfg.get("indicators") and not old:
-        print("indicators.json에 지표가 없어 수집하지 않습니다.")
-        return 0
-    today = datetime.now(KST).date().isoformat()
-    errors, out = [], []
+def clean(rows) -> list:
+    out = []
+    for r in rows or []:
+        day, v = str(r[0])[:10], r[1]
+        date.fromisoformat(day)
+        if isinstance(v, str):
+            v = float(v.replace(",", ""))
+        out.append([day, v])
+    return out
+
+
+def merge(path: str, fresh_start: bool = False) -> int:
+    cfg, cur = load_cfg(), ({"indicators": []} if fresh_start else load_market())
+    if cur.get("sample"):
+        print("문제: data/market.json은 템플릿 샘플 값입니다. 설치 때처럼 1년치를 새로 읽어 --fresh로 합치세요(daily-market 5절).")
+        return 1
+    fresh = json.loads(Path(path).read_text(encoding="utf-8"))
+    old = {i["id"]: i for i in cur.get("indicators", [])}
+    t, cut = today(), shift(today(), -KEEP_DAYS)
+    out, problems = [], []
     for d in cfg.get("indicators", []):
-        prev = old.get(d["id"], [])
-        start = shift(prev[-1][0], -20) if prev else shift(today, -370)
-        try:
-            fresh = fetch(d, start, today)
-        except Exception as e:
-            fresh = []
-            errors.append(f"{d['label']}: {str(e)[:100]}")
-        merged = merge(prev, fresh, today)
-        bad = check(d, merged)
-        series = prev if bad else merged
-        if bad:
-            errors.append(f"{d['label']}: {bad}")
+        prev = old.get(d["id"], {})
+        series = prev.get("series") or []
+        extra = {k: prev[k] for k in EVENT_KEYS if k in prev}
+        got = fresh.get(d["id"])
+        if isinstance(got, dict):                       # 통째 교체(사건형 지표)
+            try:
+                cand = clean(got.get("series"))
+                cand_extra = {k: got[k] for k in EVENT_KEYS if k in got}
+                bad = check({**d, **cand_extra}, cand)
+                n = len(cand)
+                if not bad and any(len(cand_extra.get(k, [None] * n)) != n for k in ("names", "amounts", "mp_sp")):
+                    bad = "series와 names·amounts·mp_sp 길이가 다름"
+            except Exception as e:
+                bad = f"형식 오류 {e}"
+            if bad:
+                problems.append(f"{d['label']}: {bad}")
+            else:
+                series, extra = cand, cand_extra
+        elif got:
+            try:
+                rows = clean(got)
+                by = {p[0]: p[1] for p in series}
+                clash = [f"{k} {by[k]}≠{v}" for k, v in rows if k in by and abs(by[k] - v) > 1e-9]
+                if clash:
+                    raise ValueError("이미 있는 날짜의 값이 다름 " + ", ".join(clash[:3]))
+                by.update({k: v for k, v in rows})
+                cand = [[k, by[k]] for k in sorted(by) if cut <= k <= t]
+                bad = check(d, cand)
+                if bad:
+                    raise ValueError(bad)
+                series = cand
+            except Exception as e:
+                problems.append(f"{d['label']}: {str(e)[:160]}")
         item = {"id": d["id"], "label": d["label"], "group": d.get("group", ""), "unit": d.get("unit", ""),
                 "decimals": 2 if d.get("decimals") is None else d["decimals"], "change": d.get("change", "pct"),
-                "source": d.get("source", ""), "series": series}
+                "source": d.get("source", ""), "series": series, **extra}
         if d.get("note"):
             item["note"] = d["note"]
         out.append(item)
-        print(f"{d['id']} = {' '.join(map(str, series[-1])) if series else '없음'} ({len(series)}일)")
+    by_id = {i["id"]: i for i in out}
+    for d in cfg.get("indicators", []):
+        f = d.get("fetch") or {}
+        if f.get("type") != "derived":
+            continue
+        a = dict(by_id.get(f["a"], {}).get("series") or [])
+        b = dict(by_id.get(f["b"], {}).get("series") or [])
+        cand = [[k, round((a[k] - b[k]) * f.get("scale", 1), 4)] for k in sorted(set(a) & set(b))]
+        bad = check(d, cand)
+        if bad:
+            problems.append(f"{d['label']}: {bad}")
+        else:
+            by_id[d["id"]]["series"] = cand
     mk = {"schema": "ax-market/1", "updated_at": datetime.now(KST).isoformat(timespec="seconds"),
           "indicators": out, "sources": cfg.get("sources", {})}
-    if not dry:
-        cur_path.write_text(json.dumps(mk, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    for e in errors:
-        print("문제:", e)
-    return 1 if errors else 0
+    hana = fresh.get("_hana") if "_hana" in fresh else cur.get("hana")
+    if hana and any(i["id"] == "hana3y" for i in out):
+        mk["hana"] = hana
+    same = {k: v for k, v in mk.items() if k != "updated_at"} == {k: v for k, v in cur.items() if k != "updated_at"}
+    if same and cur.get("updated_at"):
+        mk["updated_at"] = cur["updated_at"]   # 값이 그대로면 파일도 그대로(불필요한 커밋 방지)
+    MARKET.write_text(json.dumps(mk, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    status(mk)
+    for p in problems:
+        print("문제:", p)
+    return 1 if problems else 0
+
+
+# ── 3. 현황 ────────────────────────────────────────────────
+
+def gaps(mk: dict) -> dict:
+    """같은 ECOS 통계표의 일간 지표끼리 날짜를 맞춰(예 국고채·CD, KOSPI·KOSDAQ), 짝 지표에는 있는데 빠진 날짜를 찾는다.
+    WebFetch가 한 줄을 빠뜨린 경우를 잡기 위함. 짝이 없는 지표는 검사하지 않는다."""
+    cfg = {d["id"]: d.get("fetch") or {} for d in load_cfg().get("indicators", [])}
+    groups = {}
+    for i in mk.get("indicators", []):
+        f = cfg.get(i["id"], {})
+        if f.get("type") == "ecos" and f.get("cycle", "D") == "D" and not f.get("calendar") and i.get("series"):
+            groups.setdefault(f["table"], []).append(i)
+    out = {}
+    for members in groups.values():
+        for i in members:
+            own = {d for d, _ in i["series"]}
+            first, last = i["series"][0][0], i["series"][-1][0]
+            peers = set().union(*[{d for d, _ in j["series"]} for j in members if j is not i]) if len(members) > 1 else set()
+            miss = sorted(d for d in peers if first <= d <= last and d not in own)
+            if miss:
+                out[i["id"]] = miss
+    return out
+
+
+def status(mk: dict | None = None) -> int:
+    mk = mk or load_market()
+    if mk.get("sample"):
+        print("※ 템플릿 샘플 값입니다(1년치를 새로 읽기 전).")
+    t = date.fromisoformat(today())
+    bad = 0
+    holes = gaps(mk)
+    for i in mk.get("indicators", []):
+        s = i.get("series") or []
+        last = s[-1] if s else None
+        old = last and (t - date.fromisoformat(last[0])).days > (40 if i.get("kind") == "event" else 6)
+        bad += bool(old) or not last or i["id"] in holes
+        note = ("  ← 오래됨" if old else "") + (f"  ← 빠진 날짜 {', '.join(holes[i['id']][:5])}" if i["id"] in holes else "")
+        print(f"{i['id']:8} {i['label']:<18} {('%s %s' % tuple(last)) if last else '없음':<22} {len(s):>3}일{note}")
+    return 1 if bad else 0
+
+
+def main(argv: list) -> int:
+    if not argv or argv[0] not in ("urls", "merge", "status"):
+        print(__doc__)
+        return 2
+    if argv[0] == "urls":
+        days = int(argv[argv.index("--days") + 1]) if "--days" in argv else 14
+        for u in urls(days):
+            print(json.dumps(u, ensure_ascii=False))
+        return 0
+    if argv[0] == "merge":
+        return merge(argv[1], "--fresh" in argv)
+    return status()
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

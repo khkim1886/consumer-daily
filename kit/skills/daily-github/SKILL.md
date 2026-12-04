@@ -9,7 +9,7 @@ description: 팀 데일리 사이트를 GitHub에 개설할 때(템플릿으로 
 
 ## 1. 템플릿으로 저장소 만들기
 1. 템플릿 저장소를 연다 → 오른쪽 위 **Use this template** → **Create a new repository**.
-2. Owner = 교육생 계정, Repository name = 뉴스레터 id(팀 프리셋 id, 예 `finance-daily`. newsletter.yaml의 id와 같게 한다). **Public** 선택(무료 GitHub Pages는 공개 저장소만 됨).
+2. Owner = 교육생 계정, Repository name = 뉴스레터 id(daily-design `presets/조직.md`의 팀 id, 예 `finance-daily`. newsletter.yaml의 id와 같게 한다). **Public** 선택(무료 GitHub Pages는 공개 저장소만 됨).
 3. **Create repository**. 확인: `github.com/<아이디>/<id>`에 index.html·data·kit·.github 폴더가 보임.
 
 ## 2. GitHub Pages 켜기
@@ -27,8 +27,8 @@ description: 팀 데일리 사이트를 GitHub에 개설할 때(템플릿으로 
 확인: `git -C <작업 폴더> push --dry-run origin HEAD:main`이 오류 없이 끝남.
 
 ## 자동으로 돌아가는 것 (설명용)
-- `.github/workflows/market.yml`: 평일 06:20과 indicators.json이 바뀔 때 GitHub Actions가 지표를 받아 커밋한다. GitHub가 주는 내장 권한을 쓰므로 토큰을 만들지 않는다. 실패하면 GitHub가 교육생 메일로 알린다.
-- 템플릿으로 만든 저장소는 Actions가 켜져 있다. Actions 탭에 '지표 수집'이 보이지 않으면 **Actions → I understand… enable** 버튼을 눌러 켠다(화면 제어).
+- `.github/workflows/telegram.yml`: 오늘 호나 newsletter.yaml이 올라오면 텔레그램 채널에 게시하거나 봇·채널을 점검한다(텔레그램 연결 전에는 아무것도 하지 않음).
+- 템플릿으로 만든 저장소는 Actions가 켜져 있다. Actions 탭에 '텔레그램 발송'이 보이지 않으면 **Actions → I understand… enable** 버튼을 눌러 켠다(화면 제어).
 
 ## 주의
 - 저장소는 공개다. 사내 자료·개인정보는 올리지 않는다.

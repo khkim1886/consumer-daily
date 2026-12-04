@@ -23,7 +23,7 @@ DATA = ROOT / "data"
 WEEKDAYS = "월화수목금토일"
 DATE_MARK = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.\(([월화수목금토일])\)")
 META_KEYS = ["id", "name", "cover_word", "description", "frequency_label", "category", "team",
-             "news_title", "data_tab", "kakao_api", "contact_email"]
+             "news_title", "data_tab", "telegram", "contact_email"]
 
 
 def parse_dt(s: str) -> datetime:
@@ -150,6 +150,8 @@ def check(issue: dict, meta: dict) -> tuple[list[str], list[str]]:
 
 def write_meta(meta: dict) -> None:
     m = {k: meta.get(k) for k in META_KEYS if meta.get(k) is not None}
+    sa = (meta.get("schedule") or {}).get("send_at") or "08:00"
+    m["send_at"] = f"{sa // 60:02d}:{sa % 60:02d}" if isinstance(sa, int) else str(sa)   # YAML이 08:00을 분(480)으로 읽은 경우
     m["web_url"] = meta.get("site_url", "")
     m["hub_url"] = ""
     (DATA / "meta.json").write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")

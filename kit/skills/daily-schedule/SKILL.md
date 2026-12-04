@@ -1,17 +1,17 @@
 ---
 name: daily-schedule
-description: 팀 데일리를 매일 자동으로 발행하는 Claude 예약 작업(평일 07:10 「뉴스레터 이름 발행」)을 만들거나 시각·내용을 바꿀 때 쓴다.
+description: 팀 데일리를 매일 자동으로 발행하는 Claude 예약 작업(평일, 받는 시각 50분 전 「뉴스레터 이름 발행」)을 만들거나 받는 시각·내용을 바꿀 때 쓴다.
 ---
 
 # 매일 자동화 (예약 작업 1개)
 
 예약 작업 도구(create_trigger)로 만든다. 예약 작업은 교육생 개인 계정 소속이며, 실행마다 새 세션에서 시작하므로 프롬프트에 필요한 정보를 모두 넣는다.
-08:00 카톡 발송은 Apps Script, 06:20 지표는 GitHub Actions가 하므로 Claude 예약 작업은 **발행 하나**뿐이다(v0.2의 08:05 결과 확인 작업은 없앰 — 발송 실패는 발송기가 담당자 카톡으로 알림).
+Claude 예약 작업은 **발행 하나**뿐이다. 이 안에서 지표 읽기·기사 작성·발행을 모두 한다. 받는 시각(send_at)의 텔레그램 게시는 사이트 저장소의 GitHub 자동 실행이 한다(게시 실패는 GitHub가 메일로 알림).
 
 ## 공통 설정
 - 커넥터: 붙이지 않는다(Gmail 불필요). 저장소는 실행 때 add_repo로 붙인다.
 - 알림: 휴대폰 푸시 켬
-- 시각: `CRON_TZ=Asia/Seoul 10 7 * * 1-5` (평일 07:10)
+- 시각: newsletter.yaml `schedule.publish_at`(받는 시각 50분 전)으로 `CRON_TZ=Asia/Seoul <분> <시> * * 1-5`. 기본 07:10 → `CRON_TZ=Asia/Seoul 10 7 * * 1-5`
 
 ## 「<name> 발행」 프롬프트
 ```
@@ -24,10 +24,12 @@ description: 팀 데일리를 매일 자동으로 발행하는 Claude 예약 작
 ```
 
 ## 확인
-- 만든 뒤 다음 실행 시각(다음 평일 07:10)을 보여 준다.
+- 만든 뒤 다음 실행 시각(다음 평일 publish_at)을 보여 준다.
 - 설치 당일에는 '지금 실행'을 하지 않는다. 오늘 호가 이미 있으면 중복 방지 규칙(daily-run 2단계)으로 바로 끝난다.
 - 결과의 승인 설정(derived_state.permission_mode)을 확인한다. 'auto'가 아니면 아무도 없는 아침에 멈추므로, 교육생에게 알리고 작업 설정에서 **자동 승인**으로 바꾸는 방법(조직이 허용한 경우)을 안내한다.
 
 ## 바꾸기
-- 시각 변경: update_trigger로 cron만 바꾼다(정각·30분은 피한다). 08:00 발송보다 40분 이상 앞서게 한다.
+- 받는 시각 변경 ("9시에 받고 싶어"): daily-design 3절 표대로 newsletter.yaml `send_at`·`publish_at`·`collection_window`·`frequency_label`·`description`을 고쳐
+  `build.py --meta` → `publish.py --message "받는 시각 변경" newsletter.yaml data/meta.json`으로 올리고, update_trigger로 cron을 publish_at에 맞춘다.
+  publish_at은 받는 시각보다 40분 이상 앞서게 한다(받는 시각 2시간이 지나 발행되면 그날은 텔레그램에 게시하지 않음).
 - 잠시 멈추기: update_trigger로 enabled=false. 다시 켜면 다음 평일부터.

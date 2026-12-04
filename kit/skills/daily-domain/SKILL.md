@@ -1,6 +1,6 @@
 ---
 name: daily-domain
-description: 팀 데일리 사이트를 github.io 대신 고유 주소(예 financedaily.site, news.우리도메인)로 열리게 할 때 쓴다 — GitHub Pages Custom domain 설정, DNS 레코드, HTTPS, 카카오·Apps Script 주소 맞추기. "우리 사이트 주소를 ○○로 바꿔 줘", "도메인 연결해 줘".
+description: 팀 데일리 사이트를 github.io 대신 고유 주소(예 financedaily.site, news.우리도메인)로 열리게 할 때 쓴다 — GitHub Pages Custom domain 설정, DNS 레코드, HTTPS, 텔레그램 버튼·채널 설명 주소 맞추기. "우리 사이트 주소를 ○○로 바꿔 줘", "도메인 연결해 줘".
 ---
 
 # 고유 주소 연결 (GitHub Pages Custom domain)
@@ -30,10 +30,11 @@ axdaily.site처럼 사이트를 자기 주소로 여는 기능. 도메인은 **�
 
 ## 4. 주소 맞추기 (Claude가 한다)
 1. newsletter.yaml `site_url` = `https://<새 주소>` (끝 `/` 없이) → `python3 kit/scripts/build.py --meta` → `python3 kit/scripts/publish.py --message "고유 주소" newsletter.yaml data/meta.json`
-2. Apps Script 발송기 **스크립트 속성 SITE_URL**을 새 주소로 바꾸고 저장 → `checkAll` (사이트 읽기 OK). 카톡 메시지 링크 허용 도메인은 SITE_URL에서 자동으로 정해진다.
-3. 카카오 디벨로퍼스 **앱 설정 › 제품 링크 관리 › 웹 도메인**에 `https://<새 주소>`를 **추가**한다(github.io 줄은 남겨 둔다). 빠지면 카톡 링크가 '허용되지 않은 링크'로 막힌다.
-4. 단축 링크·QR은 github.io 주소로 만들었어도 새 주소로 자동 이동하므로 그대로 써도 된다. 새로 만들면 팀원 안내 문구도 바꾼다.
-확인 기준: `https://<새 주소>`에 오늘 호가 보이고, `sendTodayNow` 없이 다음 08:00 카톡 링크가 새 주소로 열림(급하면 `testToMe`로 확인).
+2. 텔레그램 게시글의 「오늘 호 보기」 버튼은 site_url을 그대로 쓰므로 따로 할 일이 없다(다음 게시부터 새 주소).
+3. 텔레그램 채널 설명의 사이트 주소를 새 주소로 바꾼다(텔레그램 웹 › 채널 › Edit › Description, 화면 제어).
+4. 팀원 안내 문구의 사이트 주소를 바꾼다. github.io 주소도 새 주소로 자동 이동하므로 예전 안내는 그대로 써도 열린다.
+확인 기준: `https://<새 주소>`에 오늘 호가 보이고, 다음 게시글 버튼이 새 주소로 열림.
+- 검색 제외: index.html 머리의 `<meta name="robots" content="noindex, nofollow">`는 그대로 둔다. robots.txt로 막지 않는다(막으면 검색 엔진이 noindex 표시를 읽지 못해 이미 수집된 주소가 남을 수 있음).
 
 ## 되돌리기
-Settings › Pages › Custom domain **Remove** → `site_url`·SITE_URL을 github.io 주소로 되돌린다(1·4절 반대로). DNS 레코드는 지워도 되고 남겨도 된다.
+Settings › Pages › Custom domain **Remove** → `site_url`을 github.io 주소로 되돌린다(1·4절 반대로). DNS 레코드는 지워도 되고 남겨도 된다.
