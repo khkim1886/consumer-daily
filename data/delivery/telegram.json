@@ -1,10 +1,24 @@
 {
  "schema": "ax-telegram/1",
- "posts": {},
+ "posts": {
+  "2026-12-08": {
+   "message_id": 2,
+   "hash": "91b8449fcaa5f447",
+   "sent_at": "2026-12-08T17:51:26+09:00",
+   "edited_at": null
+  }
+ },
  "check": {
-  "ok": false,
+  "ok": true,
+  "bot": "@hc_consumer_daily_khkim1886_bot",
   "chat": "@hc_consumer_daily_khkim1886",
-  "error": "텔레그램 오류(404): Not Found",
-  "at": "2026-12-08T17:49:17+09:00"
+  "title": "소비자보호팀 Daily Newsletter",
+  "subscribers": 2,
+  "error": null,
+  "at": "2026-12-08T17:51:25+09:00"
+ },
+ "last": {
+  "at": "2026-12-08T17:51:26+09:00",
+  "result": "2026-12-08 게시"
  }
 }
