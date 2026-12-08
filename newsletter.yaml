@@ -13,7 +13,7 @@ news_title: 소비자보호 동향           # 사이트 '이번 호 ○○' 제
 
 site_url: "https://khkim1886.github.io/consumer-daily"                   # 예: https://아이디.github.io/finance-daily
 github_repo: "khkim1886/consumer-daily"                # 예: 아이디/finance-daily
-telegram: ""                   # 텔레그램 공개 채널 주소(예 finance_daily, @ 없이). 텔레그램 연결 단계에서 채움
+telegram: hc_consumer_daily_khkim1886                   # 텔레그램 공개 채널 주소(예 finance_daily, @ 없이). 텔레그램 연결 단계에서 채움
 short_url: ""                  # 무료 단축 링크(팀원 안내·QR용)
 data_tab: false                # 추적 탭(확장 시연) 사용 여부
 
