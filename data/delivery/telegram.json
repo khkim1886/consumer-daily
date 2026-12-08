@@ -1,0 +1,10 @@
+{
+ "schema": "ax-telegram/1",
+ "posts": {},
+ "check": {
+  "ok": false,
+  "chat": "@hc_consumer_daily_khkim1886",
+  "error": "텔레그램 오류(404): Not Found",
+  "at": "2026-12-08T17:45:46+09:00"
+ }
+}
